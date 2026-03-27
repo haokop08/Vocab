@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Vocabulary App</title>
+
+<style>
+body{
+margin:0;
+font-family:Inter, sans-serif;
+background:#F6F7FB;
+}
+
+.app{
+display:flex;
+height:100vh;
+}
+
+.sidebar{
+width:220px;
+background:#fff;
+border-right:1px solid #eee;
+padding:16px;
+}
+
+.main{
+flex:1;
+padding:20px;
+}
+
+/* Inputs */
+
+input, select{
+padding:10px;
+border:1px solid #ddd;
+border-radius:8px;
+outline:none;
+}
+
+/* Buttons */
+
+button{
+padding:6px 12px;
+font-size:14px;
+border:none;
+background:#F1F3F7;
+color:#444;
+border-radius:6px;
+cursor:pointer;
+}
+
+button:hover{
+background:#E4E8EF;
+}
+
+/* Card */
+
+.card{
+background:#fff;
+padding:16px;
+border-radius:12px;
+margin-bottom:10px;
+box-shadow:0 2px 6px rgba(0,0,0,0.05);
+}
+
+.word{
+font-size:18px;
+font-weight:600;
+}
+
+.phonetic{
+color:#888;
+font-size:14px;
+margin-top:4px;
+}
+
+.meaning{
+color:#555;
+margin-top:6px;
+}
+
+.actions{
+margin-top:10px;
+display:flex;
+gap:6px;
+flex-wrap:wrap;
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+<!-- Sidebar -->
+<div class="sidebar">
+<h3>Units</h3>
+
+<select id="unitSelect" onchange="changeUnit()"></select>
+
+<br><br>
+
+<input id="newUnit" placeholder="New unit">
+<button onclick="addUnit()">Add</button>
+
+<br><br>
+
+<button onclick="deleteUnit()">Delete Unit</button>
+
+</div>
+
+<!-- Main -->
+<div class="main">
+
+<div style="display:flex; gap:10px; margin-bottom:20px; flex-wrap:wrap;">
+
+<input id="wordInput" placeholder="Enter word">
+<button onclick="addWord()">Add</button>
+
+<button onclick="exportData()">Export</button>
+
+<input type="file" id="importFile" hidden onchange="importData(event)">
+<button onclick="document.getElementById('importFile').click()">Import</button>
+
+</div>
+
+<div id="vocabList"></div>
+
+</div>
+</div>
+
+<script>
+
+let data = JSON.parse(localStorage.getItem("vocabData")) || {}
+let currentUnit = localStorage.getItem("currentUnit") || "Default"
+
+if(!data[currentUnit]) data[currentUnit]=[]
+
+/* ---------- API ---------- */
+
+// Vietnamese meaning
+async function getVietnameseMeaning(word){
+try{
+let res = await fetch(
+`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&q=${word}`
+)
+let d = await res.json()
+return d[0][0][0]
+}catch{
+return ""
+}
+}
+
+// IPA
+async function getIPA(word){
+try{
+let res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${word}`)
+let data = await res.json()
+return data[0]?.phonetic || ""
+}catch{
+return ""
+}
+}
+
+/* ---------- Add Word ---------- */
+
+async function addWord(){
+
+let word = document.getElementById("wordInput").value.trim()
+if(!word) return
+
+let meaning = await getVietnameseMeaning(word)
+let phonetic = await getIPA(word)
+
+data[currentUnit].push({
+word,
+meaning,
+phonetic
+})
+
+document.getElementById("wordInput").value=""
+
+save()
+render()
+
+}
+
+/* ---------- Render ---------- */
+
+function render(){
+
+let list = document.getElementById("vocabList")
+list.innerHTML=""
+
+data[currentUnit].forEach((v,i)=>{
+
+list.innerHTML+=`
+<div class="card">
+
+<div class="word">${v.word}</div>
+
+<div class="phonetic">${v.phonetic || ""}</div>
+
+<div class="meaning">${v.meaning || "No meaning"}</div>
+
+<div class="actions">
+
+<button onclick="speak('${v.word}')">▶</button>
+
+<input placeholder="Edit meaning" 
+value="${v.meaning || ""}"
+onchange="editMeaning(${i},this.value)">
+
+<input placeholder="Edit IPA"
+value="${v.phonetic || ""}"
+onchange="editPhonetic(${i},this.value)">
+
+<button onclick="deleteWord(${i})">Delete</button>
+
+</div>
+
+</div>
+`
+
+})
+
+}
+
+/* ---------- Edit ---------- */
+
+function editMeaning(i,val){
+data[currentUnit][i].meaning=val
+save()
+}
+
+function editPhonetic(i,val){
+data[currentUnit][i].phonetic=val
+save()
+}
+
+/* ---------- Speech ---------- */
+
+function speak(word){
+let u = new SpeechSynthesisUtterance(word)
+speechSynthesis.speak(u)
+}
+
+/* ---------- Delete Word ---------- */
+
+function deleteWord(i){
+data[currentUnit].splice(i,1)
+save()
+render()
+}
+
+/* ---------- Units ---------- */
+
+function addUnit(){
+let u = document.getElementById("newUnit").value.trim()
+if(!u) return
+
+if(!data[u]) data[u]=[]
+
+currentUnit=u
+
+document.getElementById("newUnit").value=""
+
+save()
+renderUnits()
+render()
+}
+
+function deleteUnit(){
+
+if(Object.keys(data).length <= 1){
+alert("Phải còn ít nhất 1 unit")
+return
+}
+
+delete data[currentUnit]
+
+currentUnit = Object.keys(data)[0]
+
+save()
+renderUnits()
+render()
+}
+
+function changeUnit(){
+currentUnit = document.getElementById("unitSelect").value
+save()
+render()
+}
+
+function renderUnits(){
+let select = document.getElementById("unitSelect")
+select.innerHTML=""
+
+Object.keys(data).forEach(u=>{
+select.innerHTML+=`<option ${u==currentUnit?"selected":""}>${u}</option>`
+})
+}
+
+/* ---------- Storage ---------- */
+
+function save(){
+localStorage.setItem("vocabData",JSON.stringify(data))
+localStorage.setItem("currentUnit",currentUnit)
+}
+
+/* ---------- Export ---------- */
+
+function exportData(){
+
+let blob = new Blob(
+[JSON.stringify(data)],
+{type:"application/json"}
+)
+
+let a = document.createElement("a")
+a.href = URL.createObjectURL(blob)
+a.download = "vocab.json"
+a.click()
+
+}
+
+/* ---------- Import ---------- */
+
+function importData(e){
+
+let file = e.target.files[0]
+if(!file) return
+
+let reader = new FileReader()
+
+reader.onload = ()=>{
+
+data = JSON.parse(reader.result)
+
+currentUnit = Object.keys(data)[0] || "Default"
+
+save()
+renderUnits()
+render()
+
+alert("Import thành công!")
+
+}
+
+reader.readAsText(file)
+
+}
+
+/* ---------- Init ---------- */
+
+renderUnits()
+render()
+
+</script>
+
+</body>
+</html>
